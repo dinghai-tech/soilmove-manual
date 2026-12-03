@@ -5,7 +5,7 @@
 ## 第一次設定
 
 1. 建立 Notion 內部整合，權限只開「讀取內容」，並只連接手冊主頁。
-2. 在 Settings → Secrets and variables → Actions 新增 `NOTION_TOKEN`。金鑰不可寫進任何檔案。
+2. 在 Settings → Environments → `notion` → Add environment secret 新增 `NOTION_TOKEN`。金鑰不可寫進任何檔案。預覽與正式發布都要經 `notion` 環境的核准人核准才會執行。
 3. 在 Settings → Pages 將 Source 設為 GitHub Actions。
 
 ## 發布
