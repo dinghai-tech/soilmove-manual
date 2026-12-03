@@ -1,0 +1,98 @@
+name: 發布手冊
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 執行方式
+        type: choice
+        options: [預覽, 正式發布]
+        default: 預覽
+      version:
+        description: 版本號（例如 v1.0）
+        required: true
+      note:
+        description: 修改摘要
+        required: true
+      restore:
+        description: 還原用，填過去發布的 commit 編號；平常留空
+        required: false
+concurrency: publish-manual
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 取得內容
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          RESTORE: ${{ inputs.restore }}
+        run: |
+          if [ -n "$RESTORE" ]; then
+            git rev-parse --verify "$RESTORE^{commit}"
+            rm -rf content
+            git checkout "$RESTORE" -- content
+          else
+            python scripts/fetch_notion.py
+          fi
+      - name: 產生網頁
+        env:
+          VERSION: ${{ inputs.version }}
+        run: DATE=$(TZ=Asia/Taipei date +%F) python scripts/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: dist
+          retention-days: 3
+      - if: inputs.mode == '正式發布'
+        uses: actions/upload-artifact@v4
+        with:
+          name: content
+          path: content
+      - if: inputs.mode == '正式發布'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    if: inputs.mode == '正式發布' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4
+  record:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: rm -rf content
+      - uses: actions/download-artifact@v4
+        with:
+          name: content
+          path: content
+      - name: 記錄版本
+        env:
+          VERSION: ${{ inputs.version }}
+          NOTE: ${{ inputs.note }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '| %s | %s | %s | %s |\n' "$VERSION" "$(TZ=Asia/Taipei date '+%F %H:%M')" "$ACTOR" "${NOTE//|/／}" >> CHANGELOG.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A content CHANGELOG.md
+          git commit -m "發布手冊"
+          git push
